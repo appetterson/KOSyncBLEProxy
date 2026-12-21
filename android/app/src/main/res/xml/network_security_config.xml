@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Cleartext is allowed for LAN kosync servers. User CAs are trusted here so
+  the platform default trust manager accepts them; when the "trust user CAs"
+  setting is off, Http.kt installs a system-CA-only trust manager instead.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true">
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="user" />
+        </trust-anchors>
+    </base-config>
+</network-security-config>
