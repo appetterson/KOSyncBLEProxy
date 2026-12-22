@@ -165,7 +165,7 @@ Reads the server's progress for a document
 |---|---|---|
 | `document` | string | The kosync document key, computed by the reader (KOReader's partial MD5 or filename MD5) |
 | `title` | string, optional | The book's title, shown in the phone's activity log. Never sent to the server |
-| `reason` | string, optional | Why the reader is asking, shown in the phone's activity log: `manual`, `open` (a book was opened), `wake`, `sleep` or `pages` (after page turns). A proxy shows an unknown value as is. Never sent to the server |
+| `reason` | string, optional | Why the reader is asking, shown in the phone's activity log: `manual`, `open` (a book was opened), `wake`, `sleep`, `close` (a book was closed) or `pages` (after page turns). A proxy shows an unknown value as is. Never sent to the server |
 
 Response when the server has progress:
 

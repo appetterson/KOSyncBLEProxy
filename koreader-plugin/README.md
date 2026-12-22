@@ -51,8 +51,14 @@ KOReader. The menu is under **Tools → Progress sync (BLE)**.
 | Pull on open | on | When a book opens, pull and offer to move forward if another device is further on. |
 | Pull on wake | on | When the reader wakes, pull and offer to move forward if another device is further on. |
 | Push on sleep | on | Push as the reader goes to sleep. KOReader waits up to 15 seconds for the phone. |
+| Push on close | on | Push as a book is closed, or another one opened. It tries for up to 8 seconds, carrying on in the file browser or the next book. |
 
-Auto sync never shows errors (they go to KOReader's log). It skips a push
+Pulls on open and wake show *Checking with phone for latest position…*,
+and pushes on sleep and close show *Sending latest position to phone…*. All
+but the push on sleep have a **Cancel** button: KOReader ignores taps once
+the reader is going to sleep. When a pull on open or wake cannot reach the
+phone, it says *Cannot connect to phone.* Other auto sync errors only go to
+KOReader's log, and page-turn pushes show nothing. Auto sync skips a push
 rather than overwrite another device that is further on. A pull only ever
 offers to move forward, and asks first, saying how many pages ahead the other
 device is: **Go** moves there, **Stay** keeps your place. Stay is not
@@ -95,5 +101,7 @@ busted                  # if busted is installed
 ```
 
 The specs cover framing, the task runner, the client, the operations and
-auto sync, running against a fake phone and backend. The kindle-hid-passthrough
-backend and `main.lua` need KOReader and are tested by hand on the Kindle.
+auto sync, running against a fake phone and backend. `main_spec.lua` runs
+`main.lua`'s reader events against stand-ins for the KOReader modules it
+uses. The kindle-hid-passthrough backend and the menus and dialogs need
+KOReader and are tested by hand on the Kindle.

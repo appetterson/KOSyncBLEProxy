@@ -24,7 +24,7 @@ local Ops = {
     ALLOW_WAIT = 120,       -- then allow the reader in the app
     ALLOW_POLL = 3,
     -- Why a pull or push ran, for the phone's activity log.
-    REASONS = { "manual", "open", "wake", "sleep", "pages" },
+    REASONS = { "manual", "open", "wake", "sleep", "close", "pages" },
 }
 
 local function gatt(opts)

@@ -6,6 +6,7 @@ describe("autosync", function()
             assert.are.same({
                 enabled = false, no_wifi_only = true, push_on_pages = true, pages = 5,
                 pull_on_open = true, pull_on_wake = true, push_on_sleep = true,
+                push_on_close = true,
             }, AutoSync.options(nil))
         end)
 
@@ -27,7 +28,7 @@ describe("autosync", function()
 
         it("never while auto sync is off", function()
             local o = AutoSync.options(nil)
-            for _, trigger in ipairs{ "pages", "open", "wake", "sleep" } do
+            for _, trigger in ipairs{ "pages", "open", "wake", "sleep", "close" } do
                 assert.is_false(AutoSync.allowed(o, trigger, false))
             end
         end)
@@ -37,16 +38,20 @@ describe("autosync", function()
             assert.is_true(AutoSync.allowed(on(), "open", false))
             assert.is_true(AutoSync.allowed(on(), "wake", false))
             assert.is_true(AutoSync.allowed(on(), "sleep", false))
+            assert.is_true(AutoSync.allowed(on(), "close", false))
             assert.is_false(AutoSync.allowed(on{ push_on_pages = false }, "pages", false))
             assert.is_false(AutoSync.allowed(on{ pages = 0 }, "pages", false))
             assert.is_false(AutoSync.allowed(on{ pull_on_open = false }, "open", false))
             assert.is_false(AutoSync.allowed(on{ pull_on_wake = false }, "wake", false))
             assert.is_false(AutoSync.allowed(on{ push_on_sleep = false }, "sleep", false))
+            assert.is_false(AutoSync.allowed(on{ push_on_close = false }, "close", false))
         end)
 
         it("not while Wi-Fi is connected, unless told to sync anyway", function()
             assert.is_false(AutoSync.allowed(on(), "wake", true))
             assert.is_true(AutoSync.allowed(on{ no_wifi_only = false }, "wake", true))
+            assert.is_false(AutoSync.allowed(on(), "close", true))
+            assert.is_true(AutoSync.allowed(on{ no_wifi_only = false }, "close", true))
         end)
     end)
 

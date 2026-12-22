@@ -62,7 +62,7 @@ end
 
 local files = { ... }
 if #files == 0 then
-    files = { "framing_spec.lua", "task_spec.lua", "client_spec.lua", "ops_spec.lua", "autosync_spec.lua", "backends_spec.lua", "position_spec.lua" }
+    files = { "framing_spec.lua", "task_spec.lua", "client_spec.lua", "ops_spec.lua", "autosync_spec.lua", "backends_spec.lua", "position_spec.lua", "main_spec.lua" }
     for i, f in ipairs(files) do files[i] = here .. f end
 end
 for _, f in ipairs(files) do dofile(f) end

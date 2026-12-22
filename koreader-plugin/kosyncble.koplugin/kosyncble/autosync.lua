@@ -7,6 +7,7 @@ Triggers:
   "open"   pull when a book opens
   "wake"   pull when the reader wakes up
   "sleep"  push as the reader goes to sleep
+  "close"  push as a book is closed
 
 With `no_wifi_only`, nothing runs while Wi-Fi is connected: KOReader's own
 Progress sync can reach the server then.
@@ -26,6 +27,7 @@ local AutoSync = {
         pull_on_open = true,
         pull_on_wake = true,
         push_on_sleep = true,
+        push_on_close = true,
     },
     PAGES_MAX = 100,
 }
@@ -50,6 +52,7 @@ function AutoSync.allowed(opts, trigger, wifi_connected)
     if trigger == "open" then return opts.pull_on_open == true end
     if trigger == "wake" then return opts.pull_on_wake == true end
     if trigger == "sleep" then return opts.push_on_sleep == true end
+    if trigger == "close" then return opts.push_on_close == true end
     return false
 end
 

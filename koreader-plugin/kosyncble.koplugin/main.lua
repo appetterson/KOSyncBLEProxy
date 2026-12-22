@@ -23,6 +23,7 @@ local Ops = require("kosyncble/ops")
 local Position = require("kosyncble/position")
 local Task = require("kosyncble/task")
 
+local ButtonDialog = require("ui/widget/buttondialog")
 local ConfirmBox = require("ui/widget/confirmbox")
 local DataStorage = require("datastorage")
 local Device = require("device")
@@ -56,6 +57,10 @@ local KOSyncBLE = WidgetContainer:extend{
     -- The push on sleep blocks KOReader, so it gets less time than usual.
     SLEEP_OPEN_TIMEOUT = 10,
     SLEEP_TIMEOUT = 15,
+    -- Bluetooth is already up when a book closes, so the push on close
+    -- gets less time still.
+    CLOSE_OPEN_TIMEOUT = 5,
+    CLOSE_TIMEOUT = 8,
 }
 
 function KOSyncBLE:init()
@@ -271,17 +276,48 @@ function KOSyncBLE:showProgress(text)
     UIManager:show(widget)
 end
 
+--- A message with a Cancel button, for an auto sync the reader is shown.
+-- Modal, so it stays above the file browser or the next book, which a push
+-- on close outlives.
+local function showNotice(text, on_cancel)
+    local dialog = ButtonDialog:new{
+        title = text,
+        title_align = "center",
+        dismissable = false,
+        modal = true,
+        buttons = {{{ text = _("Cancel"), callback = on_cancel }}},
+    }
+    UIManager:show(dialog)
+    return dialog
+end
+
+-- The errors that mean the phone could not be reached at all.
+local UNREACHABLE = {
+    not_found = true, connect_failed = true, timeout = true,
+    unavailable = true, link_closed = true,
+}
+
+-- Running tasks that outlive the reader that started them (opts.detached),
+-- such as a push on close, oldest first. Every instance of the plugin sees
+-- them, so any other task waits for them rather than fight them for the
+-- Bluetooth link, and each waits for those started before it.
+local detached = {}
+
 --- Run fn(task, env) as a task on the first available backend.
--- opts.quiet is for auto sync: no progress message, errors only logged, and
--- it gives way to any other task. A sync the user asked for cancels a quiet
--- one. opts.wait is how long a quiet task waits for Bluetooth to be
--- available, such as while it comes back after waking. opts.on_finish()
--- runs at the end, whatever the outcome.
+-- opts.quiet is for auto sync: errors only logged, and it gives way to any
+-- other task. A sync the user asked for cancels a quiet one. opts.wait is
+-- how long a quiet task waits for Bluetooth to be available, such as while
+-- it comes back after waking. opts.on_finish() runs at the end, whatever
+-- the outcome.
+-- For quiet tasks only: opts.notice is a message to show while it runs, with
+-- a Cancel button. opts.on_error(err) runs on a failure other than a cancel.
+-- opts.detached keeps it running after this reader closes. opts.timeout
+-- cancels it after that many seconds.
 function KOSyncBLE:run(text, fn, on_result, opts)
     opts = opts or {}
     local quiet = opts.quiet
     local finish = opts.on_finish or function() end
-    if self._task then
+    if self._task and not opts.detached then
         if quiet then return end
         if not self._task_quiet then
             info(_("A phone sync is already running."), 3)
@@ -290,10 +326,15 @@ function KOSyncBLE:run(text, fn, on_result, opts)
         self._task:cancel()
         self._task = nil
     end
+    local task
+    local function waitTurn(t)
+        while detached[1] and detached[1] ~= task do t:sleep(0.5) end
+    end
     local body
     if quiet then
         -- Finding Bluetooth may take a while, so it happens inside the task.
         body = function(t)
+            waitTurn(t)
             local started = socket.gettime()
             local backend = Backends.wait(t, socket.gettime, opts.wait or 0)
             local waited = socket.gettime() - started
@@ -309,9 +350,13 @@ function KOSyncBLE:run(text, fn, on_result, opts)
             return
         end
         local env = self:env(backend)
-        body = function(t) return fn(t, env) end
+        body = function(t)
+            waitTurn(t)
+            return fn(t, env)
+        end
     end
-    local task
+    local notice
+    local function expire() task:cancel() end
     task = Task.new(body, {
         schedule = function(delay, cb) UIManager:scheduleIn(delay, cb) end,
         unschedule = function(cb) UIManager:unschedule(cb) end,
@@ -321,20 +366,36 @@ function KOSyncBLE:run(text, fn, on_result, opts)
                 self._task = nil
                 self._task_quiet = nil
             end
+            for i, d in ipairs(detached) do
+                if d == task then table.remove(detached, i) break end
+            end
+            if opts.timeout then UIManager:unschedule(expire) end
+            if notice then UIManager:close(notice) end
             if not quiet then self:closeProgress() end
             if ok then
                 on_result(result)
             elseif quiet then
                 logger.info("KOSyncBLE: auto sync failed:", tostring(result))
+                if opts.on_error and not Errors.is(result, "cancelled") then
+                    opts.on_error(result)
+                end
             else
                 self:showError(result)
             end
             finish()
         end,
     })
-    self._task = task
-    self._task_quiet = quiet
+    if opts.detached then
+        table.insert(detached, task)
+    else
+        self._task = task
+        self._task_quiet = quiet
+    end
+    if opts.timeout then UIManager:scheduleIn(opts.timeout, expire) end
     if not quiet then self:showProgress(text) end
+    if quiet and opts.notice then
+        notice = showNotice(opts.notice, function() task:cancel() end)
+    end
     -- Let the page or the message paint before the first step connects.
     UIManager:scheduleIn(0.1, function() task:start() end)
 end
@@ -472,7 +533,16 @@ function KOSyncBLE:autoPull(trigger, wait)
         if decision == "forward" then
             self:askForward(remote, pages)
         end
-    end, { quiet = true, wait = wait })
+    end, {
+        quiet = true,
+        wait = wait,
+        notice = _("Checking with phone for latest position…"),
+        on_error = function(err)
+            if Errors.is(err) and UNREACHABLE[err.code] then
+                info(_("Cannot connect to phone."), 3)
+            end
+        end,
+    })
 end
 
 function KOSyncBLE:closeForward()
@@ -507,7 +577,8 @@ function KOSyncBLE:askForward(remote, pages)
 end
 
 --- Push before the reader sleeps. KOReader stops once this returns, so the
--- push runs to the end here, blocking, within SLEEP_TIMEOUT.
+-- push runs to the end here, blocking, within SLEEP_TIMEOUT. The message
+-- has no Cancel button: KOReader ignores taps once it is going to sleep.
 function KOSyncBLE:pushOnSleep()
     local here = self:here("sleep")
     if not here.document or here.progress == self.synced then return end
@@ -518,14 +589,48 @@ function KOSyncBLE:pushOnSleep()
     end
     local env = self:env(backend)
     env.open_timeout = self.SLEEP_OPEN_TIMEOUT
+    local message = InfoMessage:new{ text = _("Sending latest position to phone…") }
+    UIManager:show(message)
+    -- Nothing paints while this blocks, so paint now.
+    UIManager:forceRePaint()
     local ok, result = Task.run_sync(function(task)
         return Ops.push(task, env, here, false)
     end, { clock = socket.gettime, sleep = socket.sleep, timeout = self.SLEEP_TIMEOUT })
+    UIManager:close(message)
+    UIManager:forceRePaint()
     if ok then
         self:autoPushed(here, result)
     else
         logger.info("KOSyncBLE: push on sleep failed:", tostring(result))
     end
+end
+
+--- Push as the book closes. The push outlives this reader: it carries on
+-- in the file browser or the next book, whose own syncs wait for it.
+function KOSyncBLE:pushOnClose()
+    local here = self:here("close")
+    if not here.document or here.progress == self.synced then return end
+    self:run(nil, function(task, env)
+        env.open_timeout = self.CLOSE_OPEN_TIMEOUT
+        return Ops.push(task, env, here, false)
+    end, function(result)
+        self:autoPushed(here, result)
+    end, {
+        quiet = true,
+        detached = true,
+        timeout = self.CLOSE_TIMEOUT,
+        notice = _("Sending latest position to phone…"),
+    })
+end
+
+--- Stop whatever this reader is running or waiting to run.
+function KOSyncBLE:stopAll()
+    self:cancelPendingPull()
+    -- An unanswered question is stale by then; a later pull asks afresh.
+    self:closeForward()
+    if self._task then self._task:cancel() end
+    self._task, self._task_quiet = nil, nil
+    self:closeProgress()
 end
 
 function KOSyncBLE:cancelPendingPull()
@@ -567,14 +672,18 @@ function KOSyncBLE:onPageUpdate()
 end
 
 function KOSyncBLE:onSuspend()
-    self:cancelPendingPull()
-    -- An unanswered question is stale by wake-up; the wake pull asks afresh.
-    self:closeForward()
-    if self._task then self._task:cancel() end
-    self._task, self._task_quiet = nil, nil
-    self:closeProgress()
+    self:stopAll()
     if self:inBook() and self:autoAllowed("sleep") then
         self:pushOnSleep()
+    end
+end
+
+--- ReaderUI sends CloseDocument before it tears the document down, both on
+-- closing a book and on switching to another one.
+function KOSyncBLE:onCloseDocument()
+    self:stopAll()
+    if self:inBook() and self:autoAllowed("close") then
+        self:pushOnClose()
     end
 end
 
@@ -765,6 +874,9 @@ function KOSyncBLE:autoSyncMenu()
         toggle("push_on_sleep", _("Push on sleep"),
             T(_("Push progress as the reader goes to sleep. The reader waits up to %1 seconds for the phone."),
                 self.SLEEP_TIMEOUT)),
+        toggle("push_on_close", _("Push on close"),
+            T(_("Push progress as a book is closed, or another one opened. It tries for up to %1 seconds and can be cancelled."),
+                self.CLOSE_TIMEOUT)),
     }
 end
 

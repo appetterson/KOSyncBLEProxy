@@ -267,6 +267,7 @@ private fun logLine(e: LogEntity): String {
             "open" -> "Open book"
             "wake" -> "Wake"
             "sleep" -> "Sleep"
+            "close" -> "Close book"
             "pages" -> "Page turn"
             else -> r
         }
